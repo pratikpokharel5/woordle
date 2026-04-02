@@ -1,46 +1,79 @@
 <script setup lang="ts">
-import { ref } from "vue";
-import { Board } from "./interfaces";
-import { answers } from "./words";
+import { ref, onMounted, onUnmounted } from "vue";
+
+import { answers } from "./utils/words";
+import { Board } from "./types";
 
 import Appbar from "./Appbar.vue";
 import Keyboard from "./Keyboard.vue";
 
 const board = ref<Board[][]>([]);
-let keypadWords = ref<Board[]>([]);
+const keypadState = ref<Record<string, number>>({});
 const shakeTileState = ref(false);
-
-let enteredWord: string[] = [];
-let boardRowIdx = 0;
-let boardColIdx = 0;
-let hasUserWon = false;
-let wordOfTheDay = "";
+const message = ref("");
+const enteredWord = ref<string[]>([]);
+const boardRowIdx = ref(0);
+const boardColIdx = ref(0);
+const hasUserWon = ref(false);
+const wordOfTheDay = ref("");
 
 const keypads = [
   "QWERTYUIOP".split(""),
   "ASDFGHJKL".split(""),
-  "ZXCVBNM".split(""),
+  "ZXCVBNM".split("")
 ];
 
+let messageTimeout: ReturnType<typeof setTimeout>;
+let shakeTimeout: ReturnType<typeof setTimeout>;
+
+onMounted(() => {
+  window.addEventListener("keydown", handleKeydown);
+
+  initializeBoard();
+  setWordOfTheDay();
+});
+
+onUnmounted(() => window.removeEventListener("keydown", handleKeydown));
+
 function initializeBoard() {
-  board.value = Array.from({ length: 5 }, () =>
+  board.value = Array.from({ length: 6 }, () =>
     Array.from({ length: 5 }, () => ({ letter: "", state: -1 }))
   );
 }
 
-initializeBoard();
-setWordOfTheDay();
-
 function setWordOfTheDay() {
   const idx = Math.floor(Math.random() * answers.length);
-  wordOfTheDay = answers[idx].toUpperCase();
+  wordOfTheDay.value = answers[idx].toUpperCase();
 
   if (import.meta.env.DEV) {
-    console.log(wordOfTheDay);
+    console.log(wordOfTheDay.value);
+  }
+}
+
+function handleKeydown(e: KeyboardEvent) {
+  // If user has won or has exhausted all 6 rows
+  if (hasUserWon.value || boardRowIdx.value > 5) return;
+
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+  const key = e.key.toUpperCase();
+
+  if (key === "ENTER") {
+    e.preventDefault();
+    getLetter("ENTER");
+  } else if (key === "BACKSPACE") {
+    e.preventDefault();
+    getLetter("CLEAR");
+  } else if (/^[A-Z]$/.test(key)) {
+    e.preventDefault();
+    getLetter(key);
   }
 }
 
 function getLetter(letter: string) {
+  // Prevent on-screen keyboard interaction if game is over
+  if (hasUserWon.value || boardRowIdx.value > 5) return;
+
   if (letter === "ENTER") {
     compareLetters();
   } else if (letter === "CLEAR") {
@@ -51,173 +84,198 @@ function getLetter(letter: string) {
 }
 
 function addLetterToBoard(letter: string) {
-  if (boardColIdx > 4) {
+  if (boardColIdx.value > 4) {
     return;
   }
 
-  board.value[boardRowIdx][boardColIdx].letter = letter;
-  boardColIdx++;
-  enteredWord.push(letter);
+  board.value[boardRowIdx.value][boardColIdx.value].letter = letter;
+  boardColIdx.value++;
+  enteredWord.value.push(letter);
 }
 
 function removeLetterFromBoard() {
-  if (boardColIdx === 0) {
+  if (boardColIdx.value === 0) {
     return;
   }
 
-  boardColIdx--;
-  board.value[boardRowIdx][boardColIdx].letter = "";
-  enteredWord.pop();
+  boardColIdx.value--;
+  board.value[boardRowIdx.value][boardColIdx.value].letter = "";
+  enteredWord.value.pop();
 }
 
 function handleKeypadsWords(letter: string, state: number) {
-  const idx = keypadWords.value.findIndex((val) => val.letter === letter);
+  const currentState = keypadState.value[letter];
 
-  if (idx !== -1) {
-    if (keypadWords.value[idx].state !== 1)
-      keypadWords.value[idx] = {
-        letter,
-        state,
-      };
+  // Prevent downgrading a green(1) to anything, or a yellow(2) to a gray(3)
+  if (currentState === 1) {
     return;
   }
 
-  keypadWords.value.push({ letter, state });
+  if (currentState === 2 && state === 3) {
+    return;
+  }
+
+  keypadState.value[letter] = state;
+}
+
+function showMessage(msg: string, duration = 1500) {
+  message.value = msg;
+
+  clearTimeout(messageTimeout);
+
+  messageTimeout = setTimeout(() => {
+    message.value = "";
+  }, duration);
 }
 
 function compareLetters() {
-  if (boardColIdx !== 5) {
+  if (boardColIdx.value !== 5) {
     shakeTileState.value = true;
 
-    setTimeout(() => {
+    showMessage("Not enough letters.");
+
+    clearTimeout(shakeTimeout);
+
+    shakeTimeout = setTimeout(() => {
       shakeTileState.value = false;
     }, 1000);
+
     return;
   }
 
-  const word = enteredWord.join("");
+  const word = enteredWord.value.join("").toLowerCase();
 
-  let correctPosIdx: number[] = [];
-  let inCorrectPosIdx: number[] = [];
+  if (!answers.includes(word)) {
+    shakeTileState.value = true;
 
-  // Check if any letter is in correct position
+    showMessage("Not in word list.");
+
+    clearTimeout(shakeTimeout);
+
+    shakeTimeout = setTimeout(() => {
+      shakeTileState.value = false;
+    }, 1000);
+
+    return;
+  }
+
+  const wordUpper = word.toUpperCase();
+  const targetWord = wordOfTheDay.value;
+
+  const letterCounts: Record<string, number> = {};
+
+  for (const char of targetWord) {
+    letterCounts[char] = (letterCounts[char] || 0) + 1;
+  }
+
+  const currentRow = board.value[boardRowIdx.value];
+
+  // First pass: find correct letters
   for (let i = 0; i < 5; i++) {
-    if (wordOfTheDay[i] === word[i]) {
-      board.value[boardRowIdx][i].state = 1;
-      correctPosIdx.push(i);
-      handleKeypadsWords(word[i], 1);
+    if (targetWord[i] === wordUpper[i]) {
+      currentRow[i].state = 1;
+      handleKeypadsWords(wordUpper[i], 1);
+      letterCounts[wordUpper[i]]--;
     }
   }
 
-  //Check if any letter is in incorrect position
+  // Second pass: find incorrect positions and not found
   for (let i = 0; i < 5; i++) {
-    if (correctPosIdx.includes(i)) {
-      continue;
-    }
+    if (currentRow[i].state === 1) continue;
 
-    for (let j = 0; j < 5; j++) {
-      if (correctPosIdx.includes(j) || inCorrectPosIdx.includes(j)) {
-        continue;
-      }
+    const letter = wordUpper[i];
 
-      if (wordOfTheDay[i] === word[j]) {
-        board.value[boardRowIdx][j].state = 2;
-        inCorrectPosIdx.push(j);
-        handleKeypadsWords(word[j], 2);
-        break;
-      }
+    if (targetWord.includes(letter) && letterCounts[letter] > 0) {
+      currentRow[i].state = 2; // Yellow
+      handleKeypadsWords(letter, 2);
+      letterCounts[letter]--;
+    } else {
+      currentRow[i].state = 3; // Gray
+      handleKeypadsWords(letter, 3);
     }
   }
 
-  //Check if any letter is not in the word
-  for (let i = 0; i < 5; i++) {
-    if (correctPosIdx.includes(i) || inCorrectPosIdx.includes(i)) {
-      continue;
-    }
+  hasUserWon.value = wordUpper === targetWord;
 
-    board.value[boardRowIdx][i].state = 3;
-    handleKeypadsWords(word[i], 3);
-  }
-
-  hasUserWon = word === wordOfTheDay;
-
-  if (hasUserWon) {
+  if (hasUserWon.value) {
     displayResult();
     return;
   }
 
-  //Check if the number of attempts is greater than 5
-  if (boardRowIdx === 4) {
+  // Check if the user just used their 6th attempt (idx 5)
+  if (boardRowIdx.value === 5) {
     displayResult();
     return;
   }
 
-  enteredWord = [];
-  boardRowIdx++;
-  boardColIdx = 0;
-  correctPosIdx = [];
-  inCorrectPosIdx = [];
+  enteredWord.value = [];
+  boardRowIdx.value++;
+  boardColIdx.value = 0;
 }
 
 function displayResult() {
-  let message = "";
+  let msg = "";
 
-  if (hasUserWon) {
-    if (boardRowIdx === 0) {
-      message = "WELL DONE! YOU ARE THE CHOSEN ONE!!!";
-    } else if (boardRowIdx === 1) {
-      message = "IMPRESSIVE! When did you became so good at this!!!";
-    } else if (boardRowIdx === 2) {
-      message = "GOOD! You are a smart person, I get it!!!";
-    } else if (boardRowIdx === 3) {
-      message = "NOT BAD! Not bad at all!!!";
+  if (hasUserWon.value) {
+    if (boardRowIdx.value === 0) {
+      msg = "WELL DONE! YOU ARE THE CHOSEN ONE!!!";
+    } else if (boardRowIdx.value === 1) {
+      msg = "IMPRESSIVE! When did you become so good at this!!!";
+    } else if (boardRowIdx.value === 2) {
+      msg = "GOOD! You are a smart person, I get it!!!";
+    } else if (boardRowIdx.value === 3) {
+      msg = "NOT BAD! Not bad at all!!!";
     } else {
-      message = "WOW! You finally got it at the end, cheers!!!";
+      msg = "WOW! You finally got it at the end, cheers!!!";
     }
   } else {
-    message =
+    msg =
       "YOU LOST! Do you even know how to play this game!!!\nWord of the Day: " +
-      wordOfTheDay;
+      wordOfTheDay.value;
+
+    // Increment to 6 here to lock the board and prevent user from typing during the 3-second result timeout
+    boardRowIdx.value = 6;
   }
 
-  setTimeout(() => {
-    alert(message);
+  showMessage(msg, 3000);
 
-    enteredWord = [];
-    boardRowIdx = 0;
-    boardColIdx = 0;
-    hasUserWon = false;
-    keypadWords.value = [];
+  setTimeout(() => {
+    enteredWord.value = [];
+    boardRowIdx.value = 0;
+    boardColIdx.value = 0;
+    hasUserWon.value = false;
+    keypadState.value = {};
 
     initializeBoard();
     setWordOfTheDay();
-  }, 500);
+  }, 3000);
 }
 </script>
 
 <template>
-  <div class="toast_alert" v-if="shakeTileState && boardColIdx < 5">
-    <div>Not enough letters!</div>
+  <div class="toast_alert" v-if="message">
+    <div>{{ message }}</div>
   </div>
 
-  <div class="container">
-    <Appbar></Appbar>
+  <div class="container pb-5">
+    <Appbar />
 
     <div class="row g-0 justify-content-center">
       <div class="col-9 col-md-7 col-lg-5 col-xl-4">
-        <div class="board" v-for="(row, index) in board">
+        <div class="board" v-for="(row, rIndex) in board" :key="rIndex">
           <div
             class="tile"
             :class="[
-              { entered: letter !== '' },
-              { correct_pos: state === 1 },
-              { incorrect_pos: state === 2 },
-              { not_included: state === 3 },
-              { tile_shake: shakeTileState && index === boardRowIdx },
+              { entered: tile.letter !== '' && tile.state === -1 },
+              { correct_pos: tile.state === 1 },
+              { incorrect_pos: tile.state === 2 },
+              { not_included: tile.state === 3 },
+              { tile_shake: shakeTileState && rIndex === boardRowIdx }
             ]"
-            v-for="{ letter, state } in row"
+            v-for="(tile, cIndex) in row"
+            :key="cIndex"
           >
-            {{ letter }}
+            {{ tile.letter }}
           </div>
         </div>
       </div>
@@ -225,7 +283,7 @@ function displayResult() {
 
     <Keyboard
       :keypads="keypads"
-      :keypad-words="keypadWords"
+      :keypad-state="keypadState"
       @getterLetter="getLetter"
     ></Keyboard>
   </div>
@@ -241,8 +299,9 @@ body,
 .toast_alert {
   top: 0.5rem;
   width: 100%;
+  z-index: 10;
   display: flex;
-  position: absolute;
+  position: fixed;
   justify-content: center;
 }
 

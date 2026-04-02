@@ -1,24 +1,18 @@
 <script setup lang="ts">
-import { Board } from "./interfaces";
-
 const props = defineProps<{
   keypads: string[][];
-  keypadWords: Board[];
+  keypadState: Record<string, number>;
 }>();
 
 defineEmits<{
   getterLetter: [letter: string];
 }>();
 
-function setKeyBoardColor(letter: string) {
-  for (let i = 0; i < props.keypadWords.length; i++) {
-    if (props.keypadWords[i].letter === letter) {
-      if (props.keypadWords[i].state === 1) return "correct";
-      else if (props.keypadWords[i].state === 2) return "incorrect";
-      else if (props.keypadWords[i].state === 3) return "not_included";
-    }
-  }
-}
+const stateClasses: Record<number, string> = {
+  1: "correct",
+  2: "incorrect",
+  3: "not_included"
+};
 </script>
 
 <template>
@@ -26,8 +20,9 @@ function setKeyBoardColor(letter: string) {
     <div class="col-12 col-lg-8 col-xl-7 keyboard">
       <div
         class="keypad"
-        :class="setKeyBoardColor(letter)"
+        :class="stateClasses[props.keypadState[letter]]"
         v-for="letter in props.keypads[0]"
+        :key="letter"
         @click="$emit('getterLetter', letter)"
       >
         {{ letter }}
@@ -38,7 +33,8 @@ function setKeyBoardColor(letter: string) {
       <div
         class="keypad"
         v-for="letter in props.keypads[1]"
-        :class="setKeyBoardColor(letter)"
+        :key="letter"
+        :class="stateClasses[props.keypadState[letter]]"
         @click="$emit('getterLetter', letter)"
       >
         {{ letter }}
@@ -61,8 +57,9 @@ function setKeyBoardColor(letter: string) {
 
       <div
         class="keypad"
-        :class="setKeyBoardColor(letter)"
+        :class="stateClasses[props.keypadState[letter]]"
         v-for="letter in props.keypads[2]"
+        :key="letter"
         @click="$emit('getterLetter', letter)"
       >
         {{ letter }}
