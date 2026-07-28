@@ -3,10 +3,18 @@
     <div class="container">
       <div class="navbar-brand fw-bold">Woordle</div>
 
-      <a href="https://github.com/pratikpokharel5/woordle" target="_blank">
+      <a
+        href="https://github.com/pratikpokharel5/woordle"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Open Woordle GitHub repository"
+      >
         <svg
-          class="github_svg"
+          width="24"
+          height="24"
+          fill="#586774"
           viewBox="0 0 24 24"
+          class="github"
           xmlns="http://www.w3.org/2000/svg"
         >
           <title>GitHub</title>
@@ -20,13 +28,7 @@
 </template>
 
 <style scoped>
-.github_svg {
-  width: 24px;
-  height: 24px;
-  fill: #586774;
-}
-
-.github_svg:hover {
+.github:hover {
   cursor: pointer;
   fill: #000;
 }
